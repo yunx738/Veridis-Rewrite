@@ -12,8 +12,33 @@ let isPurifying = false;
 
 export function initPersonaProtectionObserver() {
     syncPersonaDescriptionProtectionControl();
-    const personaProtectionIntervalId = setInterval(syncPersonaDescriptionProtectionControl, 1000);
-    window.addEventListener('beforeunload', () => clearInterval(personaProtectionIntervalId), { once: true });
+    let personaSyncScheduled = false;
+    const schedulePersonaSync = (force = false) => {
+        if (personaSyncScheduled) return;
+        personaSyncScheduled = true;
+        const run = () => {
+            personaSyncScheduled = false;
+            if (typeof document !== 'undefined' && document.hidden) return;
+            syncPersonaDescriptionProtectionControl({ force });
+        };
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+        else setTimeout(run, 16);
+    };
+    const onVisibilityChange = () => {
+        if (!document.hidden) syncPersonaDescriptionProtectionControl({ force: true });
+    };
+    const onInteraction = () => schedulePersonaSync(false);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    document.addEventListener('click', onInteraction, true);
+    const personaProtectionIntervalId = setInterval(() => {
+        if (document.hidden) return;
+        syncPersonaDescriptionProtectionControl();
+    }, 4000);
+    window.addEventListener('beforeunload', () => {
+        clearInterval(personaProtectionIntervalId);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+        document.removeEventListener('click', onInteraction, true);
+    }, { once: true });
 }
 
 function collectMessageNodes(node, bucket) {
@@ -35,45 +60,51 @@ export function initDomObserver({ injectDiffButtons }) {
     const chatObserver = new MutationObserver((mutations) => {
         if (isPurifying || streamingRuntimeState.isStreamingGeneration === true) return;
 
+        const messageNodes = [];
+        for (let mi = 0; mi < mutations.length; mi++) {
+            const addedNodes = mutations[mi].addedNodes;
+            for (let ni = 0; ni < addedNodes.length; ni++) {
+                const node = addedNodes[ni];
+                if (node.nodeType === 1) {
+                    collectMessageNodes(node, messageNodes);
+                }
+            }
+        }
+        if (messageNodes.length === 0) return;
+
         const retainedDiffIndices = new Set(getLatestTrackableDiffIndices());
         const touchedMessageIndices = new Set();
         isPurifying = true;
         try {
-            for (let mi = 0; mi < mutations.length; mi++) {
-                const m = mutations[mi];
-                for (let ni = 0; ni < m.addedNodes.length; ni++) {
-                    const node = m.addedNodes[ni];
-                    if (node.nodeType === 1) {
-                        const messageNodes = [];
-                        collectMessageNodes(node, messageNodes);
-                        messageNodes.forEach((mesNode) => {
-                            collectDiffButtonIndex(mesNode, retainedDiffIndices, touchedMessageIndices);
-                        });
-                    }
-                }
+            for (let i = 0; i < messageNodes.length; i++) {
+                collectDiffButtonIndex(messageNodes[i], retainedDiffIndices, touchedMessageIndices);
+            }
+            if (touchedMessageIndices.size > 0) {
+                injectDiffButtons([...touchedMessageIndices]);
             }
         } finally {
-            chatObserver.takeRecords();
-            injectDiffButtons([...touchedMessageIndices]);
+            if (touchedMessageIndices.size > 0) chatObserver.takeRecords();
             isPurifying = false;
         }
     });
 
     const chatEl = document.getElementById('chat');
-    if (chatEl) chatObserver.observe(chatEl, { childList: true, subtree: true, characterData: true });
+    if (chatEl) chatObserver.observe(chatEl, { childList: true, subtree: true });
 
     let currentTheaterShadow = null;
     const theaterIntervalId = setInterval(() => {
-        const theaterHost = document.querySelector('#t-output-content .t-shadow-host');
+        if (document.hidden) return;
+        const theaterRoot = document.getElementById('t-output-content');
+        const theaterHost = theaterRoot ? theaterRoot.querySelector('.t-shadow-host') : null;
         if (theaterHost && theaterHost.shadowRoot) {
             if (currentTheaterShadow !== theaterHost) {
-                chatObserver.observe(theaterHost.shadowRoot, { childList: true, subtree: true, characterData: true });
+                chatObserver.observe(theaterHost.shadowRoot, { childList: true, subtree: true });
                 currentTheaterShadow = theaterHost;
             }
         } else {
             currentTheaterShadow = null;
         }
-    }, 800);
+    }, 2500);
     window.addEventListener('beforeunload', () => clearInterval(theaterIntervalId), { once: true });
 
     document.addEventListener('input', (e) => {

@@ -574,7 +574,9 @@ export function applyScopedCompiledReplacementsWithTrackedRanges(originalText, p
         && range.start >= 0
         && range.end >= range.start
         && range.end <= source.length);
-    if (!source || !valid) return { text: source, ranges: [...ranges], valid };
+    if (!source || !valid || !Array.isArray(processors) || processors.length === 0) {
+        return { text: source, ranges: [...ranges], valid };
+    }
 
     const scopeTags = getEnabledScopeTagsForSettings(scopeSettings);
     const shouldCleanseInside = getScopeTagModeForSettings(scopeSettings) === 'cleanse-inside';

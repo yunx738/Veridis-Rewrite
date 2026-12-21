@@ -593,6 +593,14 @@
     backdrop-filter: blur(9px) !important;
 }
 
+@media (max-width: 768px), (hover: none) and (pointer: coarse) {
+    .blai-modal-shell:not(#blai-tour-layer) {
+        background: color-mix(in srgb, var(--bg-base) 68%, transparent) !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }
+}
+
 .blai-modal-shell.blai-is-open {
     display: flex !important;
 }
