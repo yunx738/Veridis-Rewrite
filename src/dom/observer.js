@@ -107,22 +107,56 @@ export function initDomObserver({ injectDiffButtons }) {
     }, 2500);
     window.addEventListener('beforeunload', () => clearInterval(theaterIntervalId), { once: true });
 
-    document.addEventListener('input', (e) => {
-        const el = e.target;
-        if (!isAllowedChatInputElement(el) || isProtectedNode(el)) return;
-        buildProcessors();
-        if (programRuntimeState.activeProcessors.length === 0) return;
+    let isChatInputComposing = false;
+    const purifyChatInput = (el) => {
+        if (!isAllowedChatInputElement(el)) return;
         const originalVal = el.value || '';
+        if (!originalVal) return;
+        const processors = buildProcessors();
+        if (processors.length === 0) return;
+        if (isProtectedNode(el)) return;
         const cleanedVal = applyScopedReplacements(originalVal);
         if (originalVal !== cleanedVal) {
             const start = el.selectionStart;
+            const end = el.selectionEnd;
+            const nextStart = typeof start === 'number'
+                ? (start === end && start === originalVal.length
+                    ? cleanedVal.length
+                    : Math.min(start, cleanedVal.length))
+                : null;
+            const nextEnd = typeof end === 'number'
+                ? (start === end ? nextStart : Math.min(end, cleanedVal.length))
+                : nextStart;
             isPurifying = true;
             try {
                 el.value = cleanedVal;
-                try { el.setSelectionRange(start, start); } catch (err) {}
+                if (nextStart !== null) {
+                    try { el.setSelectionRange(nextStart, nextEnd ?? nextStart); } catch (err) {}
+                }
             } finally {
                 isPurifying = false;
             }
         }
-    }, true);
+    };
+    const onCompositionStart = (e) => {
+        if (isAllowedChatInputElement(e.target)) isChatInputComposing = true;
+    };
+    const onCompositionEnd = (e) => {
+        if (!isAllowedChatInputElement(e.target)) return;
+        isChatInputComposing = false;
+        purifyChatInput(e.target);
+    };
+    const onChatInput = (e) => {
+        if (!isAllowedChatInputElement(e.target)) return;
+        if (isChatInputComposing || e.isComposing) return;
+        purifyChatInput(e.target);
+    };
+    document.addEventListener('compositionstart', onCompositionStart, true);
+    document.addEventListener('compositionend', onCompositionEnd, true);
+    document.addEventListener('input', onChatInput, true);
+    window.addEventListener('beforeunload', () => {
+        document.removeEventListener('compositionstart', onCompositionStart, true);
+        document.removeEventListener('compositionend', onCompositionEnd, true);
+        document.removeEventListener('input', onChatInput, true);
+    }, { once: true });
 }
